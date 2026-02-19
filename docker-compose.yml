@@ -1,0 +1,80 @@
+# ================================================================
+# Jarvis Assistant — Docker Compose
+# ================================================================
+# Usage:
+#   cp .env.example .env       # then fill in GROQ_API_KEY
+#   docker compose up --build
+# ================================================================
+
+services:
+  # ----- Backend (FastAPI + WebSocket) -----
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: jarvis-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Override host to bind all interfaces inside the container
+      - HOST=0.0.0.0
+      - PORT=8000
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./models:/app/models
+      - ./config:/app/config
+    networks:
+      - jarvis-net
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: "2.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ----- Frontend (nginx serving Vite build) -----
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: jarvis-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - jarvis-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          cpus: "0.5"
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+networks:
+  jarvis-net:
+    driver: bridge
