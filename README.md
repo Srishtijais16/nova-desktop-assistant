@@ -25,7 +25,7 @@ A **production-ready** local AI-powered personal laptop assistant with voice and
 - **Browser Automation** - Open websites and perform web searches (Firefox/Chrome)
 - **Calendar & Task Management** - Manage events and tasks locally
 - **VS Code Integration** - Detect and open projects in VS Code
-- **Gmail Automation** - Read inbox, send emails via Gmail API
+- **Email Automation** - Send emails via SMTP and optionally read inbox via Gmail API
 - **File System Search** - Find and open files across your system
 - **System Utilities** - Check time, battery, CPU/RAM usage, take screenshots, control volume
 
@@ -52,7 +52,7 @@ A **production-ready** local AI-powered personal laptop assistant with voice and
 
 ### Optional
 
-- **Gmail API Credentials** - For email automation
+- **SMTP Credentials** - For sending emails
 - **Firefox** or **Chrome** browser
 - **PortAudio** - For voice features (speech-to-text/text-to-speech)
   - Ubuntu/Debian: `sudo apt-get install portaudio19-dev python3-pyaudio`
@@ -144,6 +144,7 @@ cp .env.example .env
 
 # Run backend (from jarvis directory)
 export PYTHONPATH=$(pwd)
+$env:PYTHONPATH = (Get-Location) #powershell command
 cd backend
 python main.py
 ```
@@ -293,7 +294,17 @@ DEFAULT_BROWSER=firefox
 VSCODE_PATH=/usr/bin/code
 PROJECTS_DIR=/home/user/projects
 
-# Gmail (Optional)
+# Email Sending via SMTP (Required for send email)
+SMTP_ENABLED=true
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USERNAME=your_email@gmail.com
+SMTP_PASSWORD=your_app_password
+SMTP_FROM_EMAIL=your_email@gmail.com
+SMTP_USE_TLS=true
+SMTP_USE_SSL=false
+
+# Gmail API (Optional, for inbox read/check)
 GMAIL_CREDENTIALS_PATH=./config/gmail_credentials.json
 
 # Speech
@@ -302,7 +313,18 @@ TTS_ENGINE=pyttsx3
 ENABLE_SPEAKER_RECOGNITION=true
 ```
 
-### Gmail API Setup (Optional)
+### SMTP Setup For Send Email (Recommended)
+
+1. Choose an SMTP provider (Gmail SMTP, Outlook SMTP, etc.)
+2. Fill SMTP_* variables in `.env`
+3. Restart backend
+
+For Gmail SMTP:
+1. Enable 2-Step Verification on Google account
+2. Create an App Password
+3. Use that app password as `SMTP_PASSWORD`
+
+### Gmail API Setup (Optional, inbox read/check only)
 
 1. Go to [Google Cloud Console](https://console.cloud.google.com/)
 2. Create a new project

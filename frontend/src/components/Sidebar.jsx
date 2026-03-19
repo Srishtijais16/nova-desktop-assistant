@@ -1,10 +1,26 @@
 import { NavLink } from 'react-router-dom'
 import { MessageSquare, Calendar, Settings, Mic, MicOff } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import wsService from '../services/websocket'
 
 export default function Sidebar() {
   const [isListening, setIsListening] = useState(false)
+
+  useEffect(() => {
+    const onStarted = () => setIsListening(true)
+    const onStopped = () => setIsListening(false)
+    const onError = () => setIsListening(false)
+
+    wsService.on('listening_started', onStarted)
+    wsService.on('listening_stopped', onStopped)
+    wsService.on('error', onError)
+
+    return () => {
+      wsService.off('listening_started', onStarted)
+      wsService.off('listening_stopped', onStopped)
+      wsService.off('error', onError)
+    }
+  }, [])
 
   const toggleListening = () => {
     if (isListening) {
@@ -12,7 +28,6 @@ export default function Sidebar() {
     } else {
       wsService.startListening()
     }
-    setIsListening(!isListening)
   }
 
   const navItems = [

@@ -311,7 +311,7 @@ class CalendarService:
         """
         now = datetime.now()
 
-        if 'today' in query:
+        if 'today' in query or re.search(r"\b(?:for|on)\s+(?:the\s+)?day\b", query):
             start = now.replace(hour=0, minute=0, second=0, microsecond=0)
             end = now.replace(hour=23, minute=59, second=59, microsecond=999999)
             return start, end

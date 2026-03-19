@@ -3,10 +3,18 @@ Jarvis Assistant Backend Server
 FastAPI with WebSocket support for real-time communication
 """
 import asyncio
+import sys
+from pathlib import Path
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Dict, Set
 import uvicorn
+
+# Allow running as `python backend/main.py` by ensuring project root is importable.
+if __package__ is None or __package__ == "":
+    project_root = Path(__file__).resolve().parent.parent
+    if str(project_root) not in sys.path:
+        sys.path.insert(0, str(project_root))
 
 from backend.config.settings import settings
 from backend.core.assistant import JarvisAssistant
@@ -166,7 +174,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 await handle_voice_query(websocket, payload)
 
             elif message_type == 'start_listening':
-                await handle_start_listening(websocket)
+                await handle_start_listening(websocket, payload)
 
             elif message_type == 'stop_listening':
                 await handle_stop_listening(websocket)
@@ -179,6 +187,12 @@ async def websocket_endpoint(websocket: WebSocket):
 
             elif message_type == 'list_speakers':
                 await handle_list_speakers(websocket)
+
+            elif message_type == 'send_email':
+                await handle_send_email(websocket, payload)
+
+            elif message_type == 'gmail_status':
+                await handle_gmail_status(websocket)
 
             elif message_type == 'clear_history':
                 user_id = payload.get('user_id')
@@ -223,7 +237,8 @@ async def handle_query(websocket: WebSocket, payload: Dict):
 
     # Optionally speak response
     if tts and tts.enabled and payload.get('speak', False):
-        tts.speak(result['response'], wait=False)
+        speak_wait = payload.get('speak_wait', False)
+        await asyncio.to_thread(tts.speak, result['response'], speak_wait)
 
 
 async def handle_voice_query(websocket: WebSocket, payload: Dict):
@@ -235,15 +250,24 @@ async def handle_voice_query(websocket: WebSocket, payload: Dict):
         'payload': {'message': 'Listening...'}
     })
 
-    # Listen for speech
-    text = stt.listen()
+    timeout = int(payload.get('timeout', 5))
+    phrase_time_limit = int(payload.get('phrase_time_limit', 10))
+
+    # Listen for speech without blocking the event loop.
+    text = await asyncio.to_thread(stt.listen, timeout, phrase_time_limit)
 
     if text:
+        await manager.send_message(websocket, {
+            'type': 'voice_transcript',
+            'payload': {'text': text}
+        })
+
         # Process as regular query
         await handle_query(websocket, {
             'query': text,
             'user_id': payload.get('user_id'),
-            'speak': True
+            'speak': True,
+            'speak_wait': True
         })
     else:
         await manager.send_message(websocket, {
@@ -252,11 +276,20 @@ async def handle_voice_query(websocket: WebSocket, payload: Dict):
         })
 
 
-async def handle_start_listening(websocket: WebSocket):
+async def handle_start_listening(websocket: WebSocket, payload: Dict):
     """Start voice listening mode"""
     await manager.send_message(websocket, {
         'type': 'listening_started',
         'payload': {'message': 'Voice listening activated'}
+    })
+
+    # Trigger one-shot voice capture immediately so the Start Voice button
+    # actually records and executes a command.
+    await handle_voice_query(websocket, payload or {})
+
+    await manager.send_message(websocket, {
+        'type': 'listening_stopped',
+        'payload': {'message': 'Voice listening complete'}
     })
 
 
@@ -277,7 +310,7 @@ async def handle_enroll_speaker(websocket: WebSocket, payload: Dict):
         'payload': {'message': f'Enrolling speaker: {speaker_name}'}
     })
 
-    success = speaker_recognition.enroll_speaker(speaker_name)
+    success = await asyncio.to_thread(speaker_recognition.enroll_speaker, speaker_name)
 
     await manager.send_message(websocket, {
         'type': 'enrollment_complete',
@@ -295,7 +328,7 @@ async def handle_identify_speaker(websocket: WebSocket):
         'payload': {'message': 'Identifying speaker...'}
     })
 
-    speaker = speaker_recognition.identify_speaker()
+    speaker = await asyncio.to_thread(speaker_recognition.identify_speaker)
 
     await manager.send_message(websocket, {
         'type': 'speaker_identified',
@@ -319,10 +352,45 @@ async def handle_list_speakers(websocket: WebSocket):
     })
 
 
+async def handle_send_email(websocket: WebSocket, payload: Dict):
+    """Send email using explicit payload from frontend."""
+    await manager.send_message(websocket, {
+        'type': 'processing',
+        'payload': {'message': 'Sending email...'}
+    })
+
+    result = await gmail_service.execute('send_email', payload)
+    response_text = result.get('message', 'Email request completed.')
+
+    await manager.send_message(websocket, {
+        'type': 'response',
+        'payload': {
+            'success': result.get('success', False),
+            'response': response_text,
+            'intent': IntentType.GMAIL.value,
+            'action': 'send_email',
+            'data': result,
+            'user_id': payload.get('user_id')
+        }
+    })
+
+    if tts and tts.enabled and payload.get('speak', False):
+        speak_wait = payload.get('speak_wait', False)
+        await asyncio.to_thread(tts.speak, response_text, speak_wait)
+
+
+async def handle_gmail_status(websocket: WebSocket):
+    """Return Gmail setup/authentication status."""
+    await manager.send_message(websocket, {
+        'type': 'gmail_status',
+        'payload': gmail_service.get_status()
+    })
+
+
 def run_server():
     """Run the server"""
     uvicorn.run(
-        "backend.main:app",
+        app,
         host=settings.host,
         port=settings.port,
         reload=False,

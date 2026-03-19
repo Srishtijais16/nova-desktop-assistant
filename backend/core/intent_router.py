@@ -49,6 +49,8 @@ class IntentRouter:
                 (r"add\s+(?:a\s+)?(task|event|meeting|appointment)\s+(.+)", "add_event", 0.9),
                 (r"(?:add|schedule|create)\s+(?:a\s+|an\s+)?(?:new\s+)?(.+?)\s+(?:on|at)\s+(.+)", "add_event", 0.8),
                 (r"(?:what|show)\s+(?:tasks|events|meetings|appointments)(?:\s+(.+))?", "list_events", 0.9),
+                (r"(?:list|show|check|what(?:'|\s+)?s)\s+(?:my\s+)?(?:tasks|events|meetings|appointments)(?:\s+(?:for|on)\s+(.+))?", "list_events", 0.95),
+                (r"(?:list|show|check)\s+(?:my\s+)?(?:schedule|calendar)(?:\s+(?:for|on)\s+(.+))?", "list_events", 0.92),
                 (r"delete\s+(?:task|event|meeting|appointment)\s+(.+)", "delete_event", 0.9),
                 (r"(?:remove|cancel)\s+(.+?)\s+(?:task|event|meeting|appointment)", "delete_event", 0.85),
                 (r"what'?s\s+(?:on\s+)?(?:my\s+)?(?:schedule|calendar)", "list_events", 0.85),
@@ -64,6 +66,7 @@ class IntentRouter:
             IntentType.GMAIL: [
                 (r"(?:check|read|show)\s+(?:my\s+)?(?:email|emails|inbox)", "check_email", 0.9),
                 (r"send\s+(?:an\s+)?email\s+to\s+(.+)", "send_email", 0.95),
+                (r"(?:email|mail)\s+(.+?)\s+(?:saying|about|that|message|subject)\s+(.+)", "send_email", 0.93),
                 (r"(?:any\s+)?new\s+(?:email|emails|messages)", "check_new_email", 0.9),
                 (r"read\s+(?:latest|last)\s+email", "read_latest_email", 0.9),
             ],
@@ -196,19 +199,32 @@ class IntentRouter:
         if date_match:
             params['date'] = date_match.group(1)
 
+        # Common spoken phrase: "for the day" means today.
+        if re.search(r"\b(?:for|on)\s+(?:the\s+)?day\b", query.lower()):
+            params['when'] = 'today'
+
         return params
 
     def _extract_email_params(self, query: str) -> Dict[str, Any]:
         """Extract email-specific parameters"""
         params = {}
 
-        # Extract recipient
-        recipient_match = re.search(r"to\s+([\w\s]+?)(?:\s+saying|\s+about|$)", query, re.IGNORECASE)
+        # Extract recipient; supports plain names and full emails.
+        recipient_match = re.search(
+            r"(?:send\s+(?:an\s+)?email\s+to|email\s+|mail\s+)(.+?)(?:\s+subject\s+|\s+saying\s+|\s+about\s+|\s+that\s+|\s+message\s+|$)",
+            query,
+            re.IGNORECASE,
+        )
         if recipient_match:
             params['recipient'] = recipient_match.group(1).strip()
 
-        # Extract message content
-        message_match = re.search(r"saying\s+(.+)$", query, re.IGNORECASE)
+        # Extract subject if provided.
+        subject_match = re.search(r"subject\s+(.+?)(?:\s+saying\s+|\s+about\s+|\s+that\s+|\s+message\s+|$)", query, re.IGNORECASE)
+        if subject_match:
+            params['subject'] = subject_match.group(1).strip()
+
+        # Extract message content.
+        message_match = re.search(r"(?:saying|about|that|message)\s+(.+)$", query, re.IGNORECASE)
         if message_match:
             params['message'] = message_match.group(1).strip()
 

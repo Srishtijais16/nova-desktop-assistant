@@ -5,7 +5,7 @@ import os
 import platform
 import shutil
 from pathlib import Path
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from dotenv import load_dotenv
 
 # Load environment variables
@@ -54,6 +54,12 @@ def _detect_browser_binary(browser: str) -> str:
 class Settings(BaseSettings):
     """Application settings"""
 
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
     # API Keys
     groq_api_key: str = ""
 
@@ -72,6 +78,16 @@ class Settings(BaseSettings):
     # Gmail Configuration
     gmail_credentials_path: str = str(BASE_DIR / "config" / "gmail_credentials.json")
     gmail_token_path: str = str(BASE_DIR / "config" / "gmail_token.json")
+
+    # SMTP Configuration (used for sending emails)
+    smtp_enabled: str = "false"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_use_tls: str = "true"
+    smtp_use_ssl: str = "false"
 
     # Calendar Configuration
     calendar_storage: str = str(BASE_DIR / "data" / "calendar.db")
@@ -100,11 +116,6 @@ class Settings(BaseSettings):
     groq_model: str = "llama-3.3-70b-versatile"
     groq_temperature: float = 0.7
     groq_max_tokens: int = 8000
-
-    class Config:
-        env_file = ".env"
-        case_sensitive = False
-
 
 # Create global settings instance
 settings = Settings()

@@ -2,6 +2,7 @@
 Text-to-speech functionality using pyttsx3
 """
 import pyttsx3
+import threading
 from typing import Optional
 from backend.config.settings import settings
 from backend.utils.logger import log
@@ -14,6 +15,7 @@ class TextToSpeech:
         """Initialize text-to-speech engine"""
         try:
             self.engine = pyttsx3.init()
+            self._speak_lock = threading.Lock()
             self._configure_engine()
             self.enabled = True
             log.info("Text-to-speech initialized successfully")
@@ -50,6 +52,13 @@ class TextToSpeech:
         except Exception as e:
             log.error(f"Error configuring TTS engine: {str(e)}")
 
+    def _speak_blocking(self, text: str):
+        """Speak text in a serialized, blocking manner."""
+        with self._speak_lock:
+            self.engine.stop()
+            self.engine.say(text)
+            self.engine.runAndWait()
+
     def speak(self, text: str, wait: bool = True):
         """
         Convert text to speech
@@ -65,15 +74,11 @@ class TextToSpeech:
         try:
             log.info(f"Speaking: {text[:50]}...")
 
-            self.engine.say(text)
-
             if wait:
-                self.engine.runAndWait()
+                self._speak_blocking(text)
             else:
-                # Run in background
-                self.engine.startLoop(False)
-                self.engine.iterate()
-                self.engine.endLoop()
+                thread = threading.Thread(target=self._speak_blocking, args=(text,), daemon=True)
+                thread.start()
 
         except Exception as e:
             log.error(f"Error in text-to-speech: {str(e)}")

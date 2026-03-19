@@ -179,6 +179,34 @@ Clear conversation history.
 }
 ```
 
+#### 9. Send Email (Direct)
+
+Send email directly without relying on natural-language parsing.
+
+```json
+{
+  "type": "send_email",
+  "payload": {
+    "recipient": "alex@example.com",
+    "subject": "Project Update",
+    "message": "We completed milestone one.",
+    "user_id": "user123",
+    "speak": false
+  }
+}
+```
+
+#### 10. Gmail Status
+
+Get Gmail setup/authentication status for UI diagnostics.
+
+```json
+{
+  "type": "gmail_status",
+  "payload": {}
+}
+```
+
 ### Server → Client Messages
 
 #### 1. Response
@@ -301,6 +329,22 @@ Confirmation of history clear.
   "type": "history_cleared",
   "payload": {
     "user_id": "user123"
+  }
+}
+```
+
+#### 9. Gmail Status
+
+```json
+{
+  "type": "gmail_status",
+  "payload": {
+    "available": true,
+    "authenticated": false,
+    "credentials_path": "config/gmail_credentials.json",
+    "token_path": "config/gmail_token.json",
+    "credentials_file_exists": true,
+    "token_file_exists": false
   }
 }
 ```

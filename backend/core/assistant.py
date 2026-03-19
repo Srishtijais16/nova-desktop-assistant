@@ -62,8 +62,8 @@ class JarvisAssistant:
                 service = self.services[intent.intent_type]
                 result = await service.execute(intent.action, parameters)
 
-                # Generate natural language response using Groq
-                response_text = await self._generate_response(query, intent, result)
+                # Generate grounded responses for deterministic tool actions.
+                response_text = self._generate_service_response(intent, result)
 
                 return {
                     "success": True,
@@ -203,6 +203,82 @@ Be concise, friendly, and helpful. If asked about capabilities, mention you can 
         except Exception as e:
             log.error(f"Error in Groq chat: {str(e)}")
             return "I'm having trouble connecting to my AI brain right now. Please try again."
+
+    def _generate_service_response(self, intent, result: Dict[str, Any]) -> str:
+        """
+        Generate grounded response from service results.
+
+        This avoids model hallucinations for deterministic actions (especially voice).
+        """
+        if intent.intent_type == IntentType.CALENDAR:
+            return self._generate_calendar_response(intent.action, result)
+        if intent.intent_type == IntentType.GMAIL:
+            return self._generate_gmail_response(intent.action, result)
+
+        return self._generate_fallback_response(intent, result)
+
+    def _generate_calendar_response(self, action: str, result: Dict[str, Any]) -> str:
+        """Generate deterministic calendar responses."""
+        if not result.get('success'):
+            return f"I couldn't complete the calendar request: {result.get('message', 'Unknown error')}"
+
+        if action == "list_events":
+            events = result.get('events', []) or []
+            count = int(result.get('count', len(events)))
+
+            if count == 0:
+                return "You have no tasks or events for that period."
+
+            first = events[0]
+            first_title = first.get('title', 'Untitled event')
+            first_time = first.get('start_time', '')
+
+            if count == 1:
+                return f"You have 1 task/event: {first_title} at {first_time}."
+
+            return f"You have {count} tasks/events. Next is {first_title} at {first_time}."
+
+        if action == "add_event":
+            event = result.get('event', {})
+            title = event.get('title', 'Event')
+            start_time = event.get('start_time', '')
+            return f"Added {title} at {start_time}."
+
+        if action == "delete_event":
+            deleted = int(result.get('count', 0))
+            if deleted <= 0:
+                return "I couldn't find a matching task/event to delete."
+            return f"Deleted {deleted} task/event{'s' if deleted != 1 else ''}."
+
+        return result.get('message', 'Calendar action completed.')
+
+    def _generate_gmail_response(self, action: str, result: Dict[str, Any]) -> str:
+        """Generate deterministic Gmail responses."""
+        if not result.get('success'):
+            return f"I couldn't complete the email request: {result.get('message', 'Unknown error')}"
+
+        if action == "send_email":
+            return result.get('message', 'Email sent successfully.')
+
+        if action == "check_new_email":
+            count = int(result.get('count', 0))
+            if count == 0:
+                return "You have no unread emails."
+            return f"You have {count} unread email{'s' if count != 1 else ''}."
+
+        if action == "check_email":
+            count = int(result.get('count', 0))
+            return f"I found {count} recent email{'s' if count != 1 else ''} in your inbox."
+
+        if action == "read_latest_email":
+            email = result.get('email')
+            if not email:
+                return "Your inbox is empty."
+            subject = email.get('subject', 'No subject')
+            sender = email.get('from', 'Unknown sender')
+            return f"Your latest email is from {sender} with subject {subject}."
+
+        return result.get('message', 'Email action completed.')
 
     def _generate_fallback_response(self, intent, result: Dict[str, Any]) -> str:
         """

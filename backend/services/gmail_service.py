@@ -1,11 +1,15 @@
 """
 Gmail automation service using Gmail API
 """
-import os
 import base64
+import re
+import socket
+import smtplib
+import ssl
+import time
 from typing import Dict, Any, List, Optional
 from pathlib import Path
-from email.mime.text import MIMEText
+from email.message import EmailMessage
 from backend.config.settings import settings
 from backend.utils.logger import log
 
@@ -33,11 +37,51 @@ class GmailService:
         self.token_path = Path(settings.gmail_token_path)
         self.service = None
         self.authenticated = False
+        self.smtp_enabled = str(settings.smtp_enabled).lower() == 'true'
+        self.smtp_host = settings.smtp_host
+        self.smtp_port = settings.smtp_port
+        self.smtp_username = settings.smtp_username
+        self.smtp_password = settings.smtp_password
+        self.smtp_from_email = settings.smtp_from_email or settings.smtp_username
+        self.smtp_use_tls = str(settings.smtp_use_tls).lower() == 'true'
+        self.smtp_use_ssl = str(settings.smtp_use_ssl).lower() == 'true'
 
         if GMAIL_AVAILABLE:
             self._authenticate()
         else:
             log.warning("Gmail service initialized but API not available")
+
+    def get_status(self) -> Dict[str, Any]:
+        """Return setup/authentication status for UI and diagnostics."""
+        return {
+            "available": GMAIL_AVAILABLE,
+            "authenticated": self.authenticated,
+            "smtp_enabled": self.smtp_enabled,
+            "smtp_configured": self._smtp_configured(),
+            "smtp_host": self.smtp_host,
+            "smtp_port": self.smtp_port,
+            "smtp_from_email": self.smtp_from_email,
+            "credentials_path": str(self.credentials_path),
+            "token_path": str(self.token_path),
+            "credentials_file_exists": self.credentials_path.exists(),
+            "token_file_exists": self.token_path.exists(),
+        }
+
+    def _smtp_configured(self) -> bool:
+        """Check whether SMTP settings are fully configured for sending."""
+        required = [self.smtp_host, self.smtp_username, self.smtp_password, self.smtp_from_email]
+        return self.smtp_enabled and all(bool(v) for v in required)
+
+    def _check_smtp_connectivity(self, timeout_seconds: int = 5) -> bool:
+        """Quickly verify that SMTP host is reachable from this machine."""
+        if not self.smtp_host:
+            return False
+        try:
+            with socket.create_connection((self.smtp_host, int(self.smtp_port)), timeout=timeout_seconds):
+                return True
+        except Exception as e:
+            log.warning(f"SMTP host unreachable: {str(e)}")
+            return False
 
     def _authenticate(self):
         """Authenticate with Gmail API"""
@@ -74,6 +118,28 @@ class GmailService:
             log.error(f"Error authenticating with Gmail: {str(e)}")
             self.authenticated = False
 
+    def _check_gmail_connectivity(self, timeout_seconds: int = 5) -> bool:
+        """Quickly verify that Gmail API host is reachable from this machine."""
+        try:
+            with socket.create_connection(("gmail.googleapis.com", 443), timeout=timeout_seconds):
+                return True
+        except Exception as e:
+            log.warning(f"Gmail API host unreachable: {str(e)}")
+            return False
+
+    def _is_transient_network_error(self, error: Exception) -> bool:
+        """Classify timeout/temporary network failures that should be retried."""
+        message = str(error).lower()
+        transient_markers = [
+            "winerror 10060",
+            "timed out",
+            "timeout",
+            "temporary failure",
+            "connection reset",
+            "failed to respond",
+        ]
+        return any(marker in message for marker in transient_markers)
+
     async def execute(self, action: str, parameters: Dict[str, Any]) -> Dict[str, Any]:
         """
         Execute Gmail action
@@ -85,27 +151,29 @@ class GmailService:
         Returns:
             Result dictionary
         """
-        if not GMAIL_AVAILABLE:
-            return {
-                "success": False,
-                "message": "Gmail API not available. Please install google-api-python-client."
-            }
-
-        if not self.authenticated:
-            return {
-                "success": False,
-                "message": "Not authenticated with Gmail. Please set up credentials."
-            }
-
         try:
+            if action == "send_email":
+                return await self.send_email(parameters)
+
+            # Gmail API based actions (read/check) still require Gmail API auth.
+            if not GMAIL_AVAILABLE:
+                return {
+                    "success": False,
+                    "message": "Gmail API not available. Please install google-api-python-client."
+                }
+
+            if not self.authenticated:
+                return {
+                    "success": False,
+                    "message": "Not authenticated with Gmail. Please set up credentials."
+                }
+
             if action == "check_email":
                 return await self.check_email()
             elif action == "check_new_email":
                 return await self.check_new_email()
             elif action == "read_latest_email":
                 return await self.read_latest_email()
-            elif action == "send_email":
-                return await self.send_email(parameters)
             else:
                 return {
                     "success": False,
@@ -248,9 +316,9 @@ class GmailService:
             Result dictionary
         """
         try:
-            recipient = parameters.get('recipient', '')
-            message_text = parameters.get('message', parameters.get('query', ''))
-            subject = parameters.get('subject', 'Message from Jarvis')
+            recipient = str(parameters.get('recipient', '')).strip()
+            message_text = str(parameters.get('message', parameters.get('query', ''))).strip()
+            subject = str(parameters.get('subject', 'Message from Jarvis')).strip() or 'Message from Jarvis'
 
             if not recipient:
                 return {
@@ -258,26 +326,56 @@ class GmailService:
                     "message": "No recipient specified"
                 }
 
-            # Create message
-            message = MIMEText(message_text)
-            message['to'] = recipient
-            message['subject'] = subject
+            if not message_text:
+                return {
+                    "success": False,
+                    "message": "No email message body provided"
+                }
 
-            # Encode message
-            raw_message = base64.urlsafe_b64encode(message.as_bytes()).decode()
+            # Require an email address to avoid mis-sending from speech-to-text names.
+            if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", recipient):
+                return {
+                    "success": False,
+                    "message": "Recipient must be a valid email address, like alex@example.com"
+                }
 
-            # Send message
-            sent_message = self.service.users().messages().send(
-                userId='me',
-                body={'raw': raw_message}
-            ).execute()
+            if not self._smtp_configured():
+                return {
+                    "success": False,
+                    "message": "SMTP is not configured. Set SMTP_ENABLED=true and provide SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM_EMAIL."
+                }
+
+            if not self._check_smtp_connectivity():
+                return {
+                    "success": False,
+                    "message": f"Cannot reach SMTP server {self.smtp_host}:{self.smtp_port}. Check internet/VPN/firewall and SMTP settings."
+                }
+
+            sent_message_id = None
+            last_error = None
+            for attempt in range(2):
+                try:
+                    sent_message_id = self._send_via_smtp(recipient, subject, message_text)
+                    break
+                except Exception as e:
+                    last_error = e
+                    if attempt == 0 and self._is_transient_network_error(e):
+                        log.warning("Transient SMTP send error. Retrying once...")
+                        time.sleep(1.0)
+                        continue
+                    raise
+
+            if sent_message_id is None and last_error is not None:
+                raise last_error
 
             log.info(f"Sent email to {recipient}")
 
             return {
                 "success": True,
                 "message": f"Email sent to {recipient}",
-                "message_id": sent_message['id']
+                "message_id": sent_message_id,
+                "recipient": recipient,
+                "subject": subject
             }
 
         except HttpError as e:
@@ -286,6 +384,41 @@ class GmailService:
                 "success": False,
                 "message": f"Failed to send email: {str(e)}"
             }
+        except Exception as e:
+            log.error(f"Unexpected error sending email: {str(e)}")
+            if self._is_transient_network_error(e):
+                return {
+                    "success": False,
+                    "message": "SMTP request timed out. Check internet/VPN/firewall and try again."
+                }
+            return {
+                "success": False,
+                "message": f"Failed to send email: {str(e)}"
+            }
+
+    def _send_via_smtp(self, recipient: str, subject: str, body: str) -> str:
+        """Send email using Python smtplib and return a generated message id string."""
+        msg = EmailMessage()
+        msg['Subject'] = subject
+        msg['From'] = self.smtp_from_email
+        msg['To'] = recipient
+        msg.set_content(body)
+
+        if self.smtp_use_ssl:
+            context = ssl.create_default_context()
+            with smtplib.SMTP_SSL(self.smtp_host, int(self.smtp_port), context=context, timeout=20) as server:
+                server.login(self.smtp_username, self.smtp_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(self.smtp_host, int(self.smtp_port), timeout=20) as server:
+                if self.smtp_use_tls:
+                    context = ssl.create_default_context()
+                    server.starttls(context=context)
+                server.login(self.smtp_username, self.smtp_password)
+                server.send_message(msg)
+
+        # SMTP does not always return provider-side message id synchronously.
+        return f"smtp-{int(time.time())}"
 
     def _get_email_details(self, message_id: str) -> Optional[Dict[str, Any]]:
         """

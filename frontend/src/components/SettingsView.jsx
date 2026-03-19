@@ -7,6 +7,7 @@ export default function SettingsView() {
   const [enrollmentName, setEnrollmentName] = useState('')
   const [isEnrolling, setIsEnrolling] = useState(false)
   const [systemStatus, setSystemStatus] = useState(null)
+  const [gmailStatus, setGmailStatus] = useState(null)
 
   useEffect(() => {
     // Load speakers on mount
@@ -25,15 +26,22 @@ export default function SettingsView() {
       }
     }
 
+    const handleGmailStatus = (payload) => {
+      setGmailStatus(payload)
+    }
+
     wsService.on('speakers_list', handleSpeakersList)
     wsService.on('enrollment_complete', handleEnrollmentComplete)
+    wsService.on('gmail_status', handleGmailStatus)
 
     // Fetch system status
     fetchSystemStatus()
+    wsService.getGmailStatus()
 
     return () => {
       wsService.off('speakers_list', handleSpeakersList)
       wsService.off('enrollment_complete', handleEnrollmentComplete)
+      wsService.off('gmail_status', handleGmailStatus)
     }
   }, [])
 
@@ -205,6 +213,30 @@ export default function SettingsView() {
               />
             </div>
           </div>
+        </div>
+
+        {/* Gmail Setup */}
+        <div className="card">
+          <h3 className="text-lg font-semibold mb-4">Gmail Setup</h3>
+          {gmailStatus ? (
+            <div className="space-y-2 text-sm">
+              <p>
+                Gmail API Libraries: <span className={gmailStatus.available ? 'text-green-700' : 'text-red-700'}>{gmailStatus.available ? 'Installed' : 'Missing'}</span>
+              </p>
+              <p>
+                Gmail Auth: <span className={gmailStatus.authenticated ? 'text-green-700' : 'text-red-700'}>{gmailStatus.authenticated ? 'Authenticated' : 'Not authenticated'}</span>
+              </p>
+              <p className="text-gray-600">Credentials file: {gmailStatus.credentials_path}</p>
+              <p className="text-gray-600">Token file: {gmailStatus.token_path}</p>
+              {!gmailStatus.authenticated && (
+                <p className="text-amber-700">
+                  To send emails, configure SMTP in .env (SMTP_ENABLED, SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM_EMAIL), then restart backend.
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="text-gray-500">Loading Gmail status...</p>
+          )}
         </div>
 
         {/* Data Management */}

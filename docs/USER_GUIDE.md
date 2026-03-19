@@ -157,7 +157,28 @@ Manage your email hands-free.
 "Email Alex about the meeting"
 ```
 
-**Note:** Requires Gmail API setup (see README.md)
+**Recommended send format (best for voice):**
+```
+"Send email to alex@example.com subject Project Update saying We completed the first module."
+```
+
+**Note:** Sending email now uses SMTP configuration.
+
+### SMTP Setup (Required For Send Email)
+
+1. Use an SMTP provider (Gmail SMTP, Outlook SMTP, Zoho SMTP, etc.).
+2. Add these values in .env:
+   - SMTP_ENABLED=true
+   - SMTP_HOST=smtp.gmail.com
+   - SMTP_PORT=587
+   - SMTP_USERNAME=your_email@gmail.com
+   - SMTP_PASSWORD=your_app_password
+   - SMTP_FROM_EMAIL=your_email@gmail.com
+   - SMTP_USE_TLS=true
+   - SMTP_USE_SSL=false
+3. Restart backend.
+
+For Gmail SMTP, create an App Password from Google Account security (requires 2-step verification).
 
 ### 5. File System Search
 
@@ -312,8 +333,8 @@ A: Yes, access Jarvis from any browser on your network.
 
 ### Features
 
-**Q: Why isn't Gmail working?**
-A: Gmail requires OAuth setup. See README.md for configuration.
+**Q: Why isn't email sending working?**
+A: Verify SMTP settings in .env and ensure your SMTP host/port are reachable from your network.
 
 **Q: Can I add more websites?**
 A: Yes, Jarvis understands most website names or you can use full URLs.

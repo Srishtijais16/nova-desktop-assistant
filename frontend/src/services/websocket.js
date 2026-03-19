@@ -138,6 +138,21 @@ class WebSocketService {
     this.send('clear_history', { user_id: userId });
   }
 
+  sendEmail(recipient, subject, message, userId = null, speak = false) {
+    this.send('send_email', {
+      recipient,
+      subject,
+      message,
+      user_id: userId,
+      speak,
+      speak_wait: speak,
+    });
+  }
+
+  getGmailStatus() {
+    this.send('gmail_status');
+  }
+
   disconnect() {
     if (this.ws) {
       this.ws.close();

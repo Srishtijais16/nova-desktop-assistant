@@ -45,3 +45,6 @@ aiohttp==3.9.3
 # Data Processing (for speaker recognition)
 numpy==1.26.3
 scikit-learn==1.4.0
+
+SpeechRecognition
+pyttsx3

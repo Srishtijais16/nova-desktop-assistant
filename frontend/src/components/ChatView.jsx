@@ -1,11 +1,15 @@
 import { useState, useEffect, useRef } from 'react'
-import { Send, Loader, User, Bot } from 'lucide-react'
+import { Send, Loader, User, Bot, Mail, X } from 'lucide-react'
 import wsService from '../services/websocket'
 
 export default function ChatView() {
   const [messages, setMessages] = useState([])
   const [inputText, setInputText] = useState('')
   const [isProcessing, setIsProcessing] = useState(false)
+  const [showEmailComposer, setShowEmailComposer] = useState(false)
+  const [emailRecipient, setEmailRecipient] = useState('')
+  const [emailSubject, setEmailSubject] = useState('Message from Jarvis')
+  const [emailBody, setEmailBody] = useState('')
   const messagesEndRef = useRef(null)
 
   const scrollToBottom = () => {
@@ -35,6 +39,20 @@ export default function ChatView() {
       setIsProcessing(true)
     }
 
+    const handleVoiceTranscript = (payload) => {
+      if (!payload?.text) return
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          type: 'user',
+          text: payload.text,
+          timestamp: new Date(),
+        },
+      ])
+      setIsProcessing(true)
+    }
+
     const handleError = (payload) => {
       setMessages((prev) => [
         ...prev,
@@ -49,11 +67,13 @@ export default function ChatView() {
 
     wsService.on('response', handleResponse)
     wsService.on('processing', handleProcessing)
+    wsService.on('voice_transcript', handleVoiceTranscript)
     wsService.on('error', handleError)
 
     return () => {
       wsService.off('response', handleResponse)
       wsService.off('processing', handleProcessing)
+      wsService.off('voice_transcript', handleVoiceTranscript)
       wsService.off('error', handleError)
     }
   }, [])
@@ -79,6 +99,27 @@ export default function ChatView() {
     // Clear input
     setInputText('')
     setIsProcessing(true)
+  }
+
+  const handleSendEmail = (e) => {
+    e.preventDefault()
+
+    if (!emailRecipient.trim() || !emailBody.trim() || isProcessing) return
+
+    const preview = `Send email to ${emailRecipient} | Subject: ${emailSubject} | Message: ${emailBody}`
+    setMessages((prev) => [
+      ...prev,
+      {
+        type: 'user',
+        text: preview,
+        timestamp: new Date(),
+      },
+    ])
+
+    wsService.sendEmail(emailRecipient.trim(), emailSubject.trim(), emailBody.trim())
+    setIsProcessing(true)
+    setShowEmailComposer(false)
+    setEmailBody('')
   }
 
   const formatTime = (date) => {
@@ -210,6 +251,68 @@ export default function ChatView() {
 
       {/* Input */}
       <div className="bg-white border-t px-6 py-4">
+        <div className="flex items-center justify-between mb-3">
+          <button
+            type="button"
+            onClick={() => setShowEmailComposer((prev) => !prev)}
+            className="btn btn-secondary flex items-center gap-2"
+            disabled={isProcessing}
+          >
+            <Mail size={16} />
+            {showEmailComposer ? 'Hide Email Composer' : 'Compose Email'}
+          </button>
+        </div>
+
+        {showEmailComposer && (
+          <form onSubmit={handleSendEmail} className="mb-4 border rounded-lg p-3 space-y-3 bg-gray-50">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <input
+                type="email"
+                value={emailRecipient}
+                onChange={(e) => setEmailRecipient(e.target.value)}
+                placeholder="Recipient email (e.g. alex@example.com)"
+                className="input"
+                required
+                disabled={isProcessing}
+              />
+              <input
+                type="text"
+                value={emailSubject}
+                onChange={(e) => setEmailSubject(e.target.value)}
+                placeholder="Subject"
+                className="input"
+                disabled={isProcessing}
+              />
+            </div>
+            <textarea
+              value={emailBody}
+              onChange={(e) => setEmailBody(e.target.value)}
+              placeholder="Email message"
+              className="input min-h-[96px]"
+              required
+              disabled={isProcessing}
+            />
+            <div className="flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setShowEmailComposer(false)}
+                className="btn btn-secondary flex items-center gap-2"
+                disabled={isProcessing}
+              >
+                <X size={16} />
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={!emailRecipient.trim() || !emailBody.trim() || isProcessing}
+              >
+                Send Email
+              </button>
+            </div>
+          </form>
+        )}
+
         <form onSubmit={handleSendMessage} className="flex gap-3">
           <input
             type="text"
