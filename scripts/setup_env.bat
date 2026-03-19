@@ -6,6 +6,9 @@ echo Jarvis Assistant - Setup Script
 echo ==================================
 echo.
 
+:: Change to project root directory (parent of scripts/)
+cd /d "%~dp0.."
+
 :: Check if conda is installed
 where conda >nul 2>&1
 if %ERRORLEVEL% neq 0 (
@@ -19,11 +22,19 @@ if %ERRORLEVEL% neq 0 (
 echo [OK] Conda found
 echo.
 
-:: Initialize conda for cmd
-call conda init cmd.exe >nul 2>&1
+:: Check if Node.js/npm is installed
+where npm >nul 2>&1
+if %ERRORLEVEL% neq 0 (
+    echo [ERROR] npm not found. Please install Node.js 16+ from https://nodejs.org/
+    pause
+    exit /b 1
+)
+
+echo [OK] npm found
+echo.
 
 :: Check if jarvis environment exists
-conda env list | findstr /B "jarvis " >nul 2>&1
+conda env list | findstr /R /C:"^[* ]*jarvis " >nul 2>&1
 if %ERRORLEVEL% equ 0 (
     echo [OK] Environment 'jarvis' already exists
 ) else (
@@ -37,24 +48,9 @@ if %ERRORLEVEL% equ 0 (
     echo [OK] Environment 'jarvis' created
 )
 
-:: Activate environment
-echo Activating conda environment 'jarvis'...
-call conda activate jarvis
-if %ERRORLEVEL% neq 0 (
-    echo [ERROR] Failed to activate conda environment 'jarvis'
-    echo Try running: conda init cmd.exe
-    echo Then restart your terminal and run this script again
-    pause
-    exit /b 1
-)
-
-echo [OK] Environment activated
-echo.
-
 :: Install Python dependencies
 echo Installing core Python dependencies...
-cd /d "%~dp0..\backend"
-pip install -r requirements.txt
+conda run -n jarvis python -m pip install -r backend\requirements.txt
 if %ERRORLEVEL% neq 0 (
     echo [ERROR] Failed to install core dependencies
     pause
@@ -71,7 +67,7 @@ set /p install_voice="Install voice features? (y/N): "
 if /i "%install_voice%"=="y" (
     echo.
     echo Installing voice dependencies...
-    pip install -r requirements-voice.txt
+    conda run -n jarvis python -m pip install -r backend\requirements-voice.txt
     if %ERRORLEVEL% equ 0 (
         echo [OK] Voice dependencies installed
     ) else (
@@ -81,14 +77,13 @@ if /i "%install_voice%"=="y" (
         echo   - Or use: pip install pipwin ^& pipwin install pyaudio
         echo.
         echo You can install voice features later by running:
-        echo   pip install -r backend\requirements-voice.txt
+        echo   conda run -n jarvis python -m pip install -r backend\requirements-voice.txt
     )
 ) else (
     echo [WARN] Skipping voice features (you can install later)
 )
 
 :: Create .env file if it doesn't exist
-cd /d "%~dp0.."
 if not exist ".env" (
     echo.
     echo Creating .env file from template...
@@ -135,13 +130,12 @@ echo.
 echo Next steps:
 echo  1. Edit .env and add your Groq API key
 echo  2. Run the assistant with: scripts\run.bat
-echo  3. (Optional) Configure Gmail API credentials
+echo  3. (Optional) Configure SMTP in .env for send email
 echo.
 if /i not "%install_voice%"=="y" (
     echo Note: Voice features were not installed.
     echo To add them later, run:
-    echo   conda activate jarvis
-    echo   pip install -r backend\requirements-voice.txt
+    echo   conda run -n jarvis python -m pip install -r backend\requirements-voice.txt
     echo.
 )
 echo For more information, see README.md

@@ -17,10 +17,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy requirement files first — layer cache is only busted when deps change
 COPY backend/requirements.txt ./requirements.txt
-COPY backend/requirements-voice.txt ./requirements-voice.txt
 
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt && \
-    pip install --no-cache-dir --prefix=/install -r requirements-voice.txt || true
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 
 # ---------- Stage 2: runtime ----------

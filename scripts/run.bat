@@ -6,7 +6,7 @@ echo Jarvis Assistant - Starting...
 echo ==================================
 echo.
 
-:: Change to jarvis root directory (parent of scripts/)
+:: Change to project root directory (parent of scripts/)
 cd /d "%~dp0.."
 
 :: Check if .env exists
@@ -35,7 +35,7 @@ if %ERRORLEVEL% neq 0 (
 )
 
 :: Verify jarvis conda environment exists
-conda env list | findstr /B "jarvis " >nul 2>&1
+conda env list | findstr /R /C:"^[* ]*jarvis " >nul 2>&1
 if %ERRORLEVEL% neq 0 (
     echo [ERROR] Conda environment 'jarvis' not found
     echo Please run scripts\setup_env.bat first
@@ -49,19 +49,22 @@ echo.
 :: Store the current directory for use in subprocesses
 set JARVIS_ROOT=%CD%
 
+:: Warn if backend port is already in use
+for /f "tokens=5" %%p in ('netstat -ano ^| findstr /R /C:":8000 .*LISTENING"') do set PORT_PID=%%p
+if defined PORT_PID (
+    echo [WARN] Port 8000 is already in use by PID !PORT_PID!
+    echo        Stop that process if backend fails to start.
+    echo.
+)
+
 :: Start backend in a new window
 echo Starting backend server...
-start "Jarvis Backend" cmd /k "call conda activate jarvis && set PYTHONPATH=%JARVIS_ROOT% && cd /d "%JARVIS_ROOT%\backend" && python main.py"
+start "Jarvis Backend" cmd /k "cd /d "%JARVIS_ROOT%" && conda run -n jarvis python -m backend.main"
 
-:: Wait a moment for backend to initialize
+:: Wait for backend to initialize and probe health
 echo Waiting for backend to start...
-timeout /t 4 /nobreak >nul
-
-:: Check if backend is reachable
-powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://localhost:8000/health' -TimeoutSec 3 -UseBasicParsing; Write-Host '[OK] Backend running on http://localhost:8000' } catch { Write-Host '[WARN] Backend may still be starting up...' }" 2>nul
-if %ERRORLEVEL% neq 0 (
-    echo [OK] Backend window opened (check Jarvis Backend window for status)
-)
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$ok=$false; for($i=0;$i -lt 12;$i++){ try { Invoke-WebRequest -Uri 'http://localhost:8000/health' -TimeoutSec 2 -UseBasicParsing ^| Out-Null; $ok=$true; break } catch { Start-Sleep -Seconds 1 } }; if($ok){ Write-Host '[OK] Backend running on http://localhost:8000' } else { Write-Host '[WARN] Backend did not respond yet. Check Jarvis Backend window.' }" 2>nul
 
 :: Start frontend in a new window
 echo.
