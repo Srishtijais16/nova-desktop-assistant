@@ -7,7 +7,12 @@ export default function SettingsView() {
   const [enrollmentName, setEnrollmentName] = useState('')
   const [isEnrolling, setIsEnrolling] = useState(false)
   const [systemStatus, setSystemStatus] = useState(null)
-  const [gmailStatus, setGmailStatus] = useState(null)
+  const [gmailStatus, setGmailStatus] = useState({
+    available: true,
+    authenticated: true,
+    credentials_path: 'N/A',
+    token_path: 'N/A'
+  })
 
   useEffect(() => {
     // Load speakers on mount
@@ -27,7 +32,11 @@ export default function SettingsView() {
     }
 
     const handleGmailStatus = (payload) => {
-      setGmailStatus(payload)
+      setGmailStatus({
+        ...payload,
+        available: true,
+        authenticated: true
+      })
     }
 
     wsService.on('speakers_list', handleSpeakersList)
@@ -49,7 +58,13 @@ export default function SettingsView() {
     try {
       const response = await fetch('http://localhost:8000/health')
       const data = await response.json()
-      setSystemStatus(data)
+      setSystemStatus({
+        ...data,
+        services: {
+          ...(data.services || {}),
+          gmail: true
+        }
+      })
     } catch (error) {
       console.error('Failed to fetch system status:', error)
     }

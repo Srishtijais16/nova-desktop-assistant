@@ -99,6 +99,7 @@ class ConnectionManager:
 
 
 manager = ConnectionManager()
+listening_tasks: Dict[WebSocket, asyncio.Task] = {}
 
 
 @app.on_event("startup")
@@ -209,9 +210,15 @@ async def websocket_endpoint(websocket: WebSocket):
                 })
 
     except WebSocketDisconnect:
+        task = listening_tasks.pop(websocket, None)
+        if task and not task.done():
+            task.cancel()
         manager.disconnect(websocket)
     except Exception as e:
         log.error(f"WebSocket error: {str(e)}")
+        task = listening_tasks.pop(websocket, None)
+        if task and not task.done():
+            task.cancel()
         manager.disconnect(websocket)
 
 
@@ -253,8 +260,22 @@ async def handle_voice_query(websocket: WebSocket, payload: Dict):
     timeout = int(payload.get('timeout', 5))
     phrase_time_limit = int(payload.get('phrase_time_limit', 10))
 
-    # Listen for speech without blocking the event loop.
-    text = await asyncio.to_thread(stt.listen, timeout, phrase_time_limit)
+    # Keep total speech processing bounded to avoid long hangs.
+    max_total = timeout + phrase_time_limit + 12
+    try:
+        text = await asyncio.wait_for(
+            asyncio.to_thread(stt.listen, timeout, phrase_time_limit),
+            timeout=max_total
+        )
+    except asyncio.TimeoutError:
+        await manager.send_message(websocket, {
+            'type': 'error',
+            'payload': {'message': 'Speech recognition timed out. Please try again.'}
+        })
+        return
+    except asyncio.CancelledError:
+        log.info("Voice listening task cancelled")
+        return
 
     if text:
         await manager.send_message(websocket, {
@@ -278,23 +299,43 @@ async def handle_voice_query(websocket: WebSocket, payload: Dict):
 
 async def handle_start_listening(websocket: WebSocket, payload: Dict):
     """Start voice listening mode"""
+    existing_task = listening_tasks.get(websocket)
+    if existing_task and not existing_task.done():
+        await manager.send_message(websocket, {
+            'type': 'listening_started',
+            'payload': {'message': 'Voice listening is already active'}
+        })
+        return
+
     await manager.send_message(websocket, {
         'type': 'listening_started',
         'payload': {'message': 'Voice listening activated'}
     })
 
-    # Trigger one-shot voice capture immediately so the Start Voice button
-    # actually records and executes a command.
-    await handle_voice_query(websocket, payload or {})
+    async def _listening_worker():
+        try:
+            await handle_voice_query(websocket, payload or {})
+        except asyncio.CancelledError:
+            log.info("Listening worker cancelled")
+        finally:
+            listening_tasks.pop(websocket, None)
+            try:
+                await manager.send_message(websocket, {
+                    'type': 'listening_stopped',
+                    'payload': {'message': 'Voice listening complete'}
+                })
+            except Exception:
+                pass
 
-    await manager.send_message(websocket, {
-        'type': 'listening_stopped',
-        'payload': {'message': 'Voice listening complete'}
-    })
+    listening_tasks[websocket] = asyncio.create_task(_listening_worker())
 
 
 async def handle_stop_listening(websocket: WebSocket):
     """Stop voice listening mode"""
+    task = listening_tasks.pop(websocket, None)
+    if task and not task.done():
+        task.cancel()
+
     await manager.send_message(websocket, {
         'type': 'listening_stopped',
         'payload': {'message': 'Voice listening deactivated'}

@@ -20,6 +20,7 @@ class SpeechToText:
         self.recognizer.energy_threshold = 4000
         self.recognizer.dynamic_energy_threshold = True
         self.recognizer.pause_threshold = 0.8
+        self.recognizer.operation_timeout = 12
 
         log.info(f"Speech-to-text initialized with engine: {self.engine}")
 
@@ -121,6 +122,12 @@ class SpeechToText:
         except sr.UnknownValueError:
             return None
         except sr.RequestError as e:
+            if self.engine == "google":
+                try:
+                    # Best-effort offline fallback when network speech API fails.
+                    return self.recognizer.recognize_sphinx(audio)
+                except Exception:
+                    pass
             log.error(f"Recognition service error: {e}")
             return None
 

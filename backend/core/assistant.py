@@ -214,6 +214,8 @@ Be concise, friendly, and helpful. If asked about capabilities, mention you can 
             return self._generate_calendar_response(intent.action, result)
         if intent.intent_type == IntentType.GMAIL:
             return self._generate_gmail_response(intent.action, result)
+        if intent.intent_type == IntentType.VSCODE:
+            return self._generate_vscode_response(intent.action, result)
 
         return self._generate_fallback_response(intent, result)
 
@@ -280,6 +282,54 @@ Be concise, friendly, and helpful. If asked about capabilities, mention you can 
 
         return result.get('message', 'Email action completed.')
 
+    def _generate_vscode_response(self, action: str, result: Dict[str, Any]) -> str:
+        """Generate deterministic VS Code responses with visible results."""
+        if not result.get('success'):
+            return f"I couldn't complete the VS Code request: {result.get('message', 'Unknown error')}"
+
+        if action == "list_projects":
+            projects = result.get('projects', []) or []
+            count = int(result.get('count', len(projects)))
+
+            if count == 0:
+                return "I couldn't find any projects in your configured project folders."
+
+            preview = projects[:8]
+            lines = [f"I found {count} projects:"]
+            for project in preview:
+                name = project.get('name', 'Unnamed Project')
+                ptype = project.get('type', 'Unknown')
+                path = project.get('path', '')
+                lines.append(f"- {name} ({ptype})")
+                if path:
+                    lines.append(f"  {path}")
+
+            if count > len(preview):
+                lines.append(f"...and {count - len(preview)} more.")
+
+            return "\n".join(lines)
+
+        if action == "create_project":
+            project = result.get('project', {})
+            name = project.get('name', 'project')
+            path = project.get('path', '')
+            if path:
+                return f"Created project {name} at {path}, and opened it in VS Code."
+            return result.get('message', 'Project created and opened in VS Code.')
+
+        if action == "open_project":
+            project = result.get('project', {})
+            name = project.get('name')
+            path = project.get('path')
+            if name and path:
+                return f"Opened project {name} in VS Code.\n{path}"
+            return result.get('message', 'Opened project in VS Code.')
+
+        if action == "open_vscode":
+            return result.get('message', 'Opened VS Code.')
+
+        return result.get('message', 'VS Code action completed.')
+
     def _generate_fallback_response(self, intent, result: Dict[str, Any]) -> str:
         """
         Generate a simple fallback response without Groq
@@ -292,6 +342,9 @@ Be concise, friendly, and helpful. If asked about capabilities, mention you can 
             Simple confirmation message
         """
         if result.get('success'):
+            service_message = result.get('message')
+            if service_message:
+                return service_message
             return f"Done! I've completed the {intent.action.replace('_', ' ')} action."
         else:
             return f"I tried to {intent.action.replace('_', ' ')}, but encountered an issue: {result.get('message', 'Unknown error')}"
