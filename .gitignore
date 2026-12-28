@@ -1,75 +1,10 @@
-# Python
+.venv/
 __pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
-
-# Virtual environments
-venv/
-ENV/
-env/
-.venv
-
-# Environment variables
+*.pyc
 .env
-.env.local
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# Logs
-logs/
-*.log
-
-# Data and models
-data/
-models/voice_models/*.pkl
-models/voice_models/*.npy
-
-# Config files with secrets
-backend/config/gmail_credentials.json
-backend/config/gmail_token.json
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Frontend
+.env.*
+!.env.example
+runtime/
 frontend/node_modules/
 frontend/dist/
-frontend/build/
-frontend/.vite/
-
-# Testing
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Temporary files
-*.tmp
-*.temp
-*.bak
-
-gmail_credentials.json
-gmail_token.json
+*.log
